@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
-import 'models/track_tile.dart';
-import 'screens/stellwerk_screen.dart';
+import 'hardware/hardware_backend.dart';
+import 'localization.dart';
+import 'models/track_layout.dart';
 import 'screens/editor_screen.dart';
-import 'settings_manager.dart'; 
-import 'localization.dart';     
+import 'screens/stellwerk_screen.dart';
+import 'services/interlocking_controller.dart';
+import 'settings_manager.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -29,13 +31,14 @@ class _NoppenstellwerkAppState extends State<NoppenstellwerkApp> {
     _refreshSettings();
   }
 
-  void _refreshSettings() async {
+  Future<void> _refreshSettings() async {
     final themeInt = await SettingsManager.loadTheme();
     final lang = await SettingsManager.loadLanguage();
     final scale = await SettingsManager.loadScale();
 
     L10n.lang = lang;
 
+    if (!mounted) return;
     setState(() {
       _scaleFactor = scale;
       if (themeInt == 1) {
@@ -65,7 +68,7 @@ class _NoppenstellwerkAppState extends State<NoppenstellwerkApp> {
             alignment: Alignment.center,
             child: MainScreen(onSettingsChanged: _refreshSettings),
           );
-        }
+        },
       ),
     );
   }
@@ -82,25 +85,53 @@ class MainScreen extends StatefulWidget {
 }
 
 class _MainScreenState extends State<MainScreen> {
-  Map<String, TrackTile> _globalGrid = {};
-  AppMode _currentMode = AppMode.stellwerk; 
+  late final VirtualHardwareBackend _hardwareBackend;
+  late final InterlockingController _controller;
+  AppMode _currentMode = AppMode.stellwerk;
+
+  @override
+  void initState() {
+    super.initState();
+    _hardwareBackend = VirtualHardwareBackend();
+    _controller = InterlockingController(
+      layout: TrackLayout(),
+      hardwareBackend: _hardwareBackend,
+      sensorBackend: _hardwareBackend,
+      onLayoutChanged: (updatedLayout) {
+        SettingsManager.saveLayout(updatedLayout);
+      },
+    );
+    _loadSavedLayout();
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    _hardwareBackend.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadSavedLayout() async {
+    final saved = await SettingsManager.loadLayout();
+    if (!mounted) return;
+    if (!saved.isEmpty) {
+      _controller.updateLayout(saved, persist: false);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     if (_currentMode == AppMode.editor) {
       return EditorScreen(
-        grid: _globalGrid,
-        onSaveAndExit: (updatedGrid) {
-          setState(() {
-            _globalGrid = updatedGrid;
-            _currentMode = AppMode.stellwerk; 
-          });
+        layout: _controller.layout,
+        onSaveAndExit: (updatedLayout) {
+          _controller.updateLayout(updatedLayout, persist: true);
+          setState(() => _currentMode = AppMode.stellwerk);
         },
       );
     } else {
       return StellwerkScreen(
-        grid: _globalGrid,
-        onGridChanged: (updatedGrid) => setState(() => _globalGrid = updatedGrid),
+        controller: _controller,
         onOpenEditor: () => setState(() => _currentMode = AppMode.editor),
         onSettingsRefresh: widget.onSettingsChanged,
       );

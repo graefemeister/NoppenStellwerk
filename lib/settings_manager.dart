@@ -1,5 +1,7 @@
+import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
+import 'models/track_layout.dart';
 
 class SettingsManager {
   static const String _keyScale = 'ui_scale';
@@ -7,6 +9,7 @@ class SettingsManager {
   static const String _keyTheme = 'app_theme';
   static const String _keyWakelock = 'app_wakelock';
   static const String _keyLang = 'app_lang';
+  static const String _keyPages = 'trackplan_pages_v1';
 
   // --- SKALIERUNG ---
   static Future<void> saveScale(double scale) async {
@@ -27,10 +30,10 @@ class SettingsManager {
 
   static Future<bool> loadAutoScale() async {
     final prefs = await SharedPreferences.getInstance();
-    return prefs.getBool(_keyAutoScale) ?? true; 
+    return prefs.getBool(_keyAutoScale) ?? true;
   }
 
-  // --- THEME (0=System, 1=Light, 2=Dark) ---\
+  // --- THEME (0=System, 1=Light, 2=Dark) ---
   static Future<void> saveTheme(int theme) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setInt(_keyTheme, theme);
@@ -65,5 +68,37 @@ class SettingsManager {
   static Future<String> loadLanguage() async {
     final prefs = await SharedPreferences.getInstance();
     return prefs.getString(_keyLang) ?? 'de';
+  }
+
+  // --- GLEISPLAN PERSISTENZ (TrackLayout v2, abwärtskompatibel zu v1) ---
+  static Future<void> saveLayout(TrackLayout layout) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_keyPages, jsonEncode(layout.toJson()));
+  }
+
+  static Future<TrackLayout> loadLayout() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_keyPages);
+      if (raw == null || raw.isEmpty) return TrackLayout();
+
+      final Map<String, dynamic> decoded =
+          jsonDecode(raw) as Map<String, dynamic>;
+      if (!decoded.containsKey('pages')) return TrackLayout();
+      return TrackLayout.fromJson(decoded);
+    } catch (_) {
+      return TrackLayout();
+    }
+  }
+
+  // Legacy helpers preserved for compatibility
+  static Future<void> savePages(List<Map<String, dynamic>> pages) async {
+    final layout = TrackLayout().withUpdatedPages(pages);
+    await saveLayout(layout);
+  }
+
+  static Future<List<Map<String, dynamic>>> loadPages() async {
+    final layout = await loadLayout();
+    return layout.toLegacyPages();
   }
 }
